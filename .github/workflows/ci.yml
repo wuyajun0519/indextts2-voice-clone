@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+
+  mac-launcher:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse Swift launcher
+        run: xcrun swiftc -frontend -parse macos/VoiceCloneLauncher.swift
+      - name: Validate plist and scripts
+        run: |
+          plutil -lint macos/Info.plist
+          zsh -n scripts/start_voice_clone.command
+          zsh -n scripts/build_release.command

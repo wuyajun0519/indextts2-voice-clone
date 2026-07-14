@@ -1,0 +1,32 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+*.log
+*.lock
+
+# 本机配置与运行数据
+config.json
+latest_project.txt
+mac_runs/
+
+# 用户上传或生成的媒体
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.ogg
+*.mp4
+*.mov
+*.m4v
+*.webm
+!docs/demo/*.mp4
+
+# 构建产物
+build/
+dist/
+*.app/
+*.dSYM/
+
+# Test and coverage output
+.coverage
+htmlcov/
