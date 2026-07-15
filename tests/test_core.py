@@ -50,12 +50,16 @@ class MultipartTests(unittest.TestCase):
 
 
 class ConfigTests(unittest.TestCase):
-    def test_old_24_item_template_is_migrated(self):
-        old = list(range(24))
-        migrated = mac_web_app.normalize_inputs_template(old)
-        self.assertEqual(len(migrated), 25)
-        self.assertEqual(migrated[16], 1)
-        self.assertEqual(migrated[17], old[16])
+    def test_official_24_item_template_is_preserved(self):
+        official = list(range(24))
+        self.assertEqual(mac_web_app.normalize_inputs_template(official), official)
+
+    def test_custom_25_item_template_is_preserved(self):
+        custom = list(range(25))
+        self.assertEqual(mac_web_app.normalize_inputs_template(custom), custom)
+
+    def test_default_template_matches_official_24_item_contract(self):
+        self.assertEqual(len(mac_web_app.DEFAULT_CONFIG["inputs_template"]), 24)
 
     def test_default_emotion_weight(self):
         self.assertEqual(mac_web_app.DEFAULT_CONFIG["emotion_weight"], 0.90)

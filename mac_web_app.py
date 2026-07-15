@@ -57,7 +57,6 @@ DEFAULT_CONFIG = {
         "",
         False,
         120,
-        1,
         True,
         0.8,
         30,
@@ -140,11 +139,12 @@ def normalize_inputs_template(template):
     if not isinstance(template, list):
         return list(DEFAULT_CONFIG["inputs_template"])
     normalized = list(template)
-    if len(normalized) == 24:
-        # /gen_single 新增 speech_speed 后变为 25 参数。
-        # 旧模板在 max_text_tokens_per_segment 后插入默认语速 1，保留后续生成参数原值。
-        normalized = normalized[:16] + [1] + normalized[16:]
-    return normalized
+    # 官方 IndexTTS2 /gen_single 当前为 24 参数；部分定制服务在索引 16
+    # 增加 speech_speed 后为 25 参数。两种模板都原样保留，避免客户端
+    # 擅自插入参数导致 Gradio 参数数量不匹配。
+    if len(normalized) in (24, 25):
+        return normalized
+    return normalized or list(DEFAULT_CONFIG["inputs_template"])
 
 
 def parse_gradio_config(config):
@@ -2400,7 +2400,7 @@ INDEX_HTML = r"""<!doctype html>
 
         <div class="param-section-title wide">分句设置<span class="param-section-hint">单次合成一口气读多长，跟主页智能分段无关</span></div>
         <label class="field"><span class="field-label">分句最大 Token 数<span class="field-hint">建议 80~200，过大过小都可能伤音质</span></span><input class="text-input quality-param" id="maxTextTokensInput" data-index="15" type="number"></label>
-        <label class="field"><span class="field-label">speech_speed<span class="field-hint">语速，1 为原速；小于 1 更慢，大于 1 更快</span></span><input class="text-input quality-param" id="speechSpeedInput" data-index="16" type="number" step="0.05"></label>
+        <label class="field" id="speechSpeedField"><span class="field-label">speech_speed<span class="field-hint">仅定制 25 参数服务可用；1 为原速</span></span><input class="text-input quality-param" id="speechSpeedInput" type="number" step="0.05"></label>
       </div>
       <div class="modal-actions">
         <button class="button ghost" id="resetParamDefaults" type="button">恢复推荐值</button>
@@ -2429,7 +2429,7 @@ INDEX_HTML = r"""<!doctype html>
     const EMOTION_BRANCH = "使用情感参考音频";
     const EMOTION_VECTOR_BRANCH = "使用情感向量控制";
     const EMOTION_NAMES = ["喜悦", "愤怒", "悲伤", "恐惧", "厌恶", "低落", "惊喜", "平静"];
-    const DEFAULT_25_TEMPLATE = [
+    const DEFAULT_24_TEMPLATE = [
       "与音色参考音频相同",
       "{ref_audio}",
       "{text}",
@@ -2446,7 +2446,6 @@ INDEX_HTML = r"""<!doctype html>
       "",
       false,
       120,
-      1,
       true,
       0.8,
       30,
@@ -2456,6 +2455,7 @@ INDEX_HTML = r"""<!doctype html>
       4,
       1500,
     ];
+    const DEFAULT_25_TEMPLATE = DEFAULT_24_TEMPLATE.slice(0, 16).concat([1], DEFAULT_24_TEMPLATE.slice(16));
 
     function escapeHtml(text) {
       return String(text).replace(/[&<>"']/g, ch => ({
@@ -2883,15 +2883,29 @@ INDEX_HTML = r"""<!doctype html>
       if (splitMenuEl) { splitMenuEl.remove(); splitMenuEl = null; }
     }
 
-    function template25() {
-      if (Array.isArray(config.inputs_template) && config.inputs_template.length === 25) {
+    function activeTemplate() {
+      if (Array.isArray(config.inputs_template) && [24, 25].includes(config.inputs_template.length)) {
         return config.inputs_template.map(item => item);
       }
-      if (Array.isArray(config.inputs_template) && config.inputs_template.length === 24) {
-        const old = config.inputs_template.map(item => item);
-        return old.slice(0, 16).concat([1], old.slice(16));
-      }
-      return DEFAULT_25_TEMPLATE.map(item => item);
+      return DEFAULT_24_TEMPLATE.map(item => item);
+    }
+
+    function templateLayout(template) {
+      const hasSpeechSpeed = template.length === 25;
+      const offset = hasSpeechSpeed ? 1 : 0;
+      return {
+        hasSpeechSpeed,
+        maxText: 15,
+        speechSpeed: hasSpeechSpeed ? 16 : null,
+        doSample: 16 + offset,
+        topP: 17 + offset,
+        topK: 18 + offset,
+        temperature: 19 + offset,
+        lengthPenalty: 20 + offset,
+        numBeams: 21 + offset,
+        repetitionPenalty: 22 + offset,
+        maxMelTokens: 23 + offset,
+      };
     }
 
     function numberValue(id, fallback = 0) {
@@ -2990,37 +3004,40 @@ INDEX_HTML = r"""<!doctype html>
 
 
     function renderParamSettings() {
-      const t = template25();
-      $("doSampleInput").value = t[17] ? "true" : "false";
-      $("temperatureInput").value = t[20] ?? 0.8;
-      $("topPInput").value = t[18] ?? 0.8;
-      $("topKInput").value = t[19] ?? 30;
-      $("numBeamsInput").value = t[22] ?? 8;
-      $("repetitionPenaltyInput").value = t[23] ?? 4;
-      $("lengthPenaltyInput").value = t[21] ?? 0.3;
-      $("maxMelTokensInput").value = t[24] ?? 1500;
-      $("maxTextTokensInput").value = t[15] ?? 120;
-      $("speechSpeedInput").value = t[16] ?? 1;
+      const t = activeTemplate();
+      const layout = templateLayout(t);
+      $("doSampleInput").value = t[layout.doSample] ? "true" : "false";
+      $("temperatureInput").value = t[layout.temperature] ?? 0.8;
+      $("topPInput").value = t[layout.topP] ?? 0.8;
+      $("topKInput").value = t[layout.topK] ?? 30;
+      $("numBeamsInput").value = t[layout.numBeams] ?? 8;
+      $("repetitionPenaltyInput").value = t[layout.repetitionPenalty] ?? 4;
+      $("lengthPenaltyInput").value = t[layout.lengthPenalty] ?? 0.3;
+      $("maxMelTokensInput").value = t[layout.maxMelTokens] ?? 1500;
+      $("maxTextTokensInput").value = t[layout.maxText] ?? 120;
+      $("speechSpeedField").style.display = layout.hasSpeechSpeed ? "" : "none";
+      $("speechSpeedInput").value = layout.hasSpeechSpeed ? (t[layout.speechSpeed] ?? 1) : 1;
     }
 
     function buildTemplateFromParamSettings() {
-      const t = template25();
+      const t = activeTemplate();
+      const layout = templateLayout(t);
       applyEmotionControlsToTemplate(t);
-      t[15] = numberValue("maxTextTokensInput", 120);
-      t[16] = numberValue("speechSpeedInput", 1);
-      t[17] = $("doSampleInput").value === "true";
-      t[18] = numberValue("topPInput", 0.8);
-      t[19] = numberValue("topKInput", 30);
-      t[20] = numberValue("temperatureInput", 0.8);
-      t[21] = numberValue("lengthPenaltyInput", 0.3);
-      t[22] = numberValue("numBeamsInput", 8);
-      t[23] = numberValue("repetitionPenaltyInput", 4);
-      t[24] = numberValue("maxMelTokensInput", 1500);
+      t[layout.maxText] = numberValue("maxTextTokensInput", 120);
+      if (layout.hasSpeechSpeed) t[layout.speechSpeed] = numberValue("speechSpeedInput", 1);
+      t[layout.doSample] = $("doSampleInput").value === "true";
+      t[layout.topP] = numberValue("topPInput", 0.8);
+      t[layout.topK] = numberValue("topKInput", 30);
+      t[layout.temperature] = numberValue("temperatureInput", 0.8);
+      t[layout.lengthPenalty] = numberValue("lengthPenaltyInput", 0.3);
+      t[layout.numBeams] = numberValue("numBeamsInput", 8);
+      t[layout.repetitionPenalty] = numberValue("repetitionPenaltyInput", 4);
+      t[layout.maxMelTokens] = numberValue("maxMelTokensInput", 1500);
       return t;
     }
 
     function buildProjectTemplate() {
-      const t = template25();
+      const t = activeTemplate();
       return applyEmotionControlsToTemplate(t);
     }
 
@@ -3046,29 +3063,27 @@ INDEX_HTML = r"""<!doctype html>
       renderQualityBar();
     }
 
-    // 从 inputs_template 解析关键质量参数。索引对应 indextts2 /gen_single 接口：
-    // 16=speech_speed 17=do_sample 18=top_p 19=top_k 20=temperature 22=num_beams
+    // 官方接口为 24 参数；定制接口可在索引 16 插入 speech_speed 形成 25 参数。
     function renderQualityBar() {
       const box = $("qualityChips");
       if (!box) return;
-      const t = template25();
-      const chips = [];
-      if (t.length > 16 && t[16] != null) chips.push(`<span class="q-chip">语速 <b>${t[16]}</b></span>`);
-      const doSample = t.length > 17 ? !!t[17] : false;
+      const t = activeTemplate();
+      const layout = templateLayout(t);
+      const chips = [`<span class="q-chip on">${layout.hasSpeechSpeed ? "定制 25 参数" : "官方 24 参数"}</span>`];
+      if (layout.hasSpeechSpeed && t[layout.speechSpeed] != null) chips.push(`<span class="q-chip">语速 <b>${t[layout.speechSpeed]}</b></span>`);
+      const doSample = !!t[layout.doSample];
       chips.push(`<span class="q-chip ${doSample ? "on" : "off"}">采样 <b>${doSample ? "开启" : "关闭"}</b></span>`);
-      if (t.length > 22 && t[22] != null) chips.push(`<span class="q-chip">num_beams <b>${t[22]}</b></span>`);
-      if (t.length > 20 && t[20] != null) chips.push(`<span class="q-chip">temperature <b>${t[20]}</b></span>`);
-      if (t.length > 18 && t[18] != null) chips.push(`<span class="q-chip">top_p <b>${t[18]}</b></span>`);
-      if (t.length > 19 && t[19] != null) chips.push(`<span class="q-chip">top_k <b>${t[19]}</b></span>`);
-      if (!chips.length) chips.push(`<span class="q-chip">未读取到参数，请在「修改」里检查接口模板</span>`);
+      if (t[layout.numBeams] != null) chips.push(`<span class="q-chip">num_beams <b>${t[layout.numBeams]}</b></span>`);
+      if (t[layout.temperature] != null) chips.push(`<span class="q-chip">temperature <b>${t[layout.temperature]}</b></span>`);
+      if (t[layout.topP] != null) chips.push(`<span class="q-chip">top_p <b>${t[layout.topP]}</b></span>`);
+      if (t[layout.topK] != null) chips.push(`<span class="q-chip">top_k <b>${t[layout.topK]}</b></span>`);
       box.innerHTML = chips.join("");
 
       const chip = $("paramSummaryChip");
       if (chip) {
         const doSampleText = doSample ? "采样开" : "采样关";
-        const speed = (t.length > 16 && t[16] != null) ? t[16] : "-";
-        const beams = (t.length > 22 && t[22] != null) ? t[22] : "-";
-        chip.textContent = `语速 ${speed} · ${doSampleText} · num_beams ${beams}`;
+        const profile = layout.hasSpeechSpeed ? `25参数 · 语速 ${t[layout.speechSpeed] ?? 1}` : "官方24参数";
+        chip.textContent = `${profile} · ${doSampleText} · num_beams ${t[layout.numBeams] ?? "-"}`;
       }
     }
 
@@ -3413,13 +3428,28 @@ INDEX_HTML = r"""<!doctype html>
       if (!data.ok) throw new Error(data.error || "连接失败");
       setConnection(true, "Windows 已连接");
       if (data.endpoints && data.endpoints.length) {
-        appendLog("连接正常。探测到的接口如下，仅用于参考，不会自动改参数：");
+        appendLog("连接正常。探测到的接口如下：");
         data.endpoints.forEach((endpoint, endpointIndex) => {
           appendLog(`${endpointIndex + 1}. ${endpoint.api_name}`);
           endpoint.inputs.forEach((input, inputIndex) => {
             appendLog(`  参数 ${inputIndex + 1}: ${input.type || "unknown"} ${input.label || ""}`);
           });
         });
+        const requestedApi = ($("apiNameInput").value.trim() || "/gen_single").replace(/^([^/])/, "/$1");
+        const matched = data.endpoints.find(endpoint => endpoint.api_name === requestedApi)
+          || data.endpoints.find(endpoint => endpoint.api_name === "/gen_single");
+        const suggested = matched?.suggested_inputs_template;
+        if (Array.isArray(suggested) && [24, 25].includes(suggested.length)) {
+          config.inputs_template = suggested.map(item => item);
+          $("inputsTemplateInput").value = JSON.stringify(config.inputs_template, null, 2);
+          renderParamSettings();
+          renderQualityBar();
+          appendLog(suggested.length === 24
+            ? "已自动适配官方 24 参数接口，speech_speed 不会发送。"
+            : "已自动适配定制 25 参数接口，speech_speed 已启用。");
+        } else if (matched) {
+          appendLog(`接口 ${matched.api_name} 有 ${suggested?.length || 0} 个参数，请检查参数模板。`);
+        }
       } else {
         appendLog("已连上服务。");
       }
@@ -3674,7 +3704,9 @@ INDEX_HTML = r"""<!doctype html>
     }
 
     function resetParamDefaults() {
-      config.inputs_template = DEFAULT_25_TEMPLATE.map(item => item);
+      config.inputs_template = activeTemplate().length === 25
+        ? DEFAULT_25_TEMPLATE.map(item => item)
+        : DEFAULT_24_TEMPLATE.map(item => item);
       renderParamSettings();
       renderQualityBar();
     }

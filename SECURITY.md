@@ -7,4 +7,4 @@ The local macOS services bind to `127.0.0.1` and are intended for a single-user 
 - The Windows inference endpoints currently use plain HTTP and do not provide authentication. Keep them on a trusted LAN or place them behind a secure authenticated tunnel.
 - Do not commit `config.json`, run folders, databases, logs, uploaded audio, reference voices, or generated media.
 
-To report a vulnerability, open a private GitHub security advisory after repository security advisories are enabled.
+To report a vulnerability, use **Security → Report a vulnerability** in this repository. Please do not disclose exploitable details in a public issue.
